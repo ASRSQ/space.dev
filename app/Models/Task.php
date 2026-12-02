@@ -13,6 +13,10 @@ use Illuminate\Validation\Rule;
 
 class Task extends Model
 {
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(TaskAttachment::class);
+    }
     public const TYPES = ['feature', 'bug', 'refactor', 'documentation', 'chore'];
 
     public const PRIORITIES = ['low', 'medium', 'high', 'urgent'];

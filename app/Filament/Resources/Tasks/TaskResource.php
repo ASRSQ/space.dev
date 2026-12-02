@@ -41,6 +41,10 @@ use Illuminate\Validation\Rule;
 
 class TaskResource extends Resource
 {
+    public static function getRelations(): array
+    {
+        return [\App\Filament\Resources\Tasks\RelationManagers\AttachmentsRelationManager::class];
+    }
     protected static ?string $model = Task::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentList;
@@ -209,6 +213,8 @@ class TaskResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('title')->label('Título')->searchable()->sortable(),
+                TextColumn::make('attachments_count')->label('Anexos')->counts('attachments')->badge()
+                    ->visible(fn () => \Illuminate\Support\Facades\Schema::hasTable('task_attachments')),
                 TextColumn::make('project.name')->label('Projeto')->sortable(),
                 TextColumn::make('assignedUser.name')->label('Responsável')->placeholder('—'),
                 TextColumn::make('reporter.name')->label('Relator'),

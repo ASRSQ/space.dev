@@ -13,6 +13,10 @@ use Illuminate\Notifications\Notifiable;
 
 class User extends Authenticatable implements FilamentUser
 {
+    public function taskAttachments(): HasMany
+    {
+        return $this->hasMany(TaskAttachment::class, 'uploaded_by_user_id');
+    }
     use HasFactory, Notifiable;
 
     protected $table = 'users';

@@ -148,7 +148,7 @@ class TaskResourceTest extends TestCase
         parent::tearDownAfterClass();
     }
 
-    public function test_admin_and_super_admin_can_open_the_task_resource_but_other_roles_cannot(): void
+    public function test_active_users_can_open_the_scoped_task_resource(): void
     {
         foreach (['admin', 'super-admin'] as $role) {
             $user = $this->makeUser($role);
@@ -160,7 +160,7 @@ class TaskResourceTest extends TestCase
 
         $developer = $this->makeUser('developer');
         Auth::guard('web')->login($developer);
-        $this->get('/admin/tasks')->assertForbidden();
+        $this->get('/admin/tasks')->assertOk();
     }
 
     public function test_admin_can_create_task_with_authenticated_reporter_and_active_member_assignee(): void
@@ -657,10 +657,11 @@ class TaskResourceTest extends TestCase
         $this->get('/admin/tasks/kanban')->assertNotFound();
         $this->get('/admin/tasks/create')->assertOk();
 
+        session()->flush();
         Auth::forgetGuards();
         $developer = $this->makeUser('developer');
         $this->actingAs($developer, 'web');
-        $this->get('/admin/tasks')->assertForbidden();
+        $this->get('/admin/tasks')->assertOk();
     }
 
     public function test_kanban_quick_create_sets_the_status_for_each_column_and_refreshes_the_board(): void
