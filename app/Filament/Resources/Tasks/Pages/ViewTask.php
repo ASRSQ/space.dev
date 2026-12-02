@@ -17,6 +17,7 @@ class ViewTask extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            TaskResource::statusAction(),
             EditAction::make()
                 ->label('Editar')
                 ->authorize(fn ($record): bool => Gate::allows('update', $record)),

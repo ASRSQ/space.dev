@@ -32,7 +32,9 @@ class OrganizationResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Organizações';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Administração';
+    protected static string|\UnitEnum|null $navigationGroup = 'Organizações e equipes';
+
+    protected static ?int $navigationSort = 10;
 
     public static function getEloquentQuery(): Builder
     {

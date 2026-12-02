@@ -10,6 +10,7 @@ use App\Models\Task;
 use App\Models\User;
 use App\Services\ProjectAccess;
 use App\Services\TaskAssignmentService;
+use App\Services\TaskCollaborationService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
@@ -19,10 +20,25 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 
 class EditTask extends EditRecord
 {
-    use ProtectsEditorFromStaleUpdates;
+    use ProtectsEditorFromStaleUpdates {
+        mutateFormDataBeforeFill as protected fillBaseData;
+    }
+
+    #[Locked]
+    public string $collaborationRevision = '';
+
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        $data = $this->fillBaseData($data);
+        $state = app(TaskCollaborationService::class)->state($this->getRecord());
+        $this->collaborationRevision = hash('sha256', json_encode($state));
+
+        return array_merge($data, array_intersect_key($state, array_flip(TaskCollaborationService::FIELDS)));
+    }
 
     protected static string $resource = TaskResource::class;
 
@@ -53,6 +69,7 @@ class EditTask extends EditRecord
 
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
+        $collaborationInput = array_intersect_key($data, array_flip(TaskCollaborationService::FIELDS));
         $data = Arr::only($data, [
             'title',
             'description',
@@ -63,7 +80,7 @@ class EditTask extends EditRecord
             'due_date',
         ]);
 
-        return DB::transaction(function () use ($record, $data): Model {
+        return DB::transaction(function () use ($record, $data, $collaborationInput): Model {
             $task = Task::query()->lockForUpdate()->findOrFail($record->getKey());
 
             $project = Project::query()->lockForUpdate()->findOrFail($task->project_id);
@@ -76,6 +93,11 @@ class EditTask extends EditRecord
             }
 
             $this->assertEditorRevision($task);
+            $collaboration = app(TaskCollaborationService::class);
+            $before = $collaboration->state($task);
+            if (! hash_equals($this->collaborationRevision, hash('sha256', json_encode($before)))) {
+                throw ValidationException::withMessages(['data.participant_ids' => 'A equipe da tarefa mudou. Reabra o registro antes de salvar.']);
+            }
 
             $assignedUserId = array_key_exists('assigned_user_id', $data) ? (filled($data['assigned_user_id']) ? (int) $data['assigned_user_id'] : null) : $task->assigned_user_id;
 
@@ -98,6 +120,8 @@ class EditTask extends EditRecord
 
             $data['assigned_user_id'] = $assignedUserId;
             $task->update($data);
+            $collaboration->sync($task, $collaborationInput, $before);
+            $this->collaborationRevision = hash('sha256', json_encode($collaboration->state($task)));
             $this->captureEditorRevision($task->refresh());
 
             return $task;

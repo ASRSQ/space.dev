@@ -1,4 +1,5 @@
 <x-filament-panels::page>
+    <p>Nas tarefas, revisores designados podem devolver a entrega para execução. Quando há aprovador, somente ele conclui a tarefa em revisão; sem aprovador, um dos revisores designados pode concluir. Essas designações não concedem aprovação de documentação.</p>
     <p>A matriz consulta as Policies atuais para o usuário e projeto selecionados. Ela não concede permissões. Exclusão física de usuários e registros com histórico permanece bloqueada. Aprovações não são concedidas a líderes de projeto. As Policies de prompts não acrescentam uma interface nem um fluxo de aprovação novo.</p>
     <label>Usuário
         <select wire:model.live="userId" class="fi-input">

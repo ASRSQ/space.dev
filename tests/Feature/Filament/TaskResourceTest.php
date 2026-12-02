@@ -111,6 +111,7 @@ class TaskResourceTest extends TestCase
         });
 
         (require database_path('migrations/2026_10_19_000001_add_task_deadlines.php'))->up();
+        (require database_path('migrations/2026_11_01_000001_add_task_collaboration.php'))->up();
 
         Schema::create('task_relations', function (Blueprint $table): void {
             $table->id();

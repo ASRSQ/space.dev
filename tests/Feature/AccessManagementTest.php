@@ -3,15 +3,24 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\PermissionMatrix;
+use App\Filament\Resources\AuditLogs\AuditLogResource;
+use App\Filament\Resources\Organizations\OrganizationResource;
 use App\Filament\Resources\Organizations\Pages\ManageOrganizations;
 use App\Filament\Resources\Problems\Pages\CreateProblem;
+use App\Filament\Resources\Problems\Pages\EditProblem;
+use App\Filament\Resources\Problems\Pages\ViewProblem;
 use App\Filament\Resources\ProjectMemberships\Pages\ManageProjectMemberships;
+use App\Filament\Resources\ProjectMemberships\ProjectMembershipResource;
+use App\Filament\Resources\Tasks\Pages\CreateTask;
 use App\Filament\Resources\Tasks\Pages\EditTask;
 use App\Filament\Resources\Tasks\Pages\TaskKanban;
 use App\Filament\Resources\Tasks\Pages\ViewTask;
 use App\Filament\Resources\Teams\Pages\ManageTeams;
+use App\Filament\Resources\Teams\TeamResource;
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
+use App\Filament\Resources\Users\UserResource;
+use App\Models\AuditLog;
 use App\Models\Document;
 use App\Models\Organization;
 use App\Models\Problem;
@@ -27,6 +36,7 @@ use App\Services\OrganizationAdministrationService;
 use App\Services\ProjectAccess;
 use App\Services\ProjectMembershipService;
 use App\Services\TaskAssignmentService;
+use App\Services\TaskCollaborationService;
 use App\Services\TaskCreationService;
 use App\Services\TaskLifecycleService;
 use App\Services\UserAdministrationService;
@@ -45,6 +55,290 @@ use Tests\TestCase;
 
 class AccessManagementTest extends TestCase
 {
+    public function test_local_programmer_role_uses_contextual_membership_without_a_named_user_dependency(): void
+    {
+        [$admin, $member, $project] = $this->scenario();
+        $localUser = $this->user('programmer', 'Pessoa local fictícia');
+        app(ProjectMembershipService::class)->grant($project->id, $localUser->id, 'developer');
+        $this->assertArrayHasKey($localUser->id, app(TaskAssignmentService::class)->optionsForProject($project->id));
+        $task = app(TaskCreationService::class)->create([
+            'project_id' => $project->id, 'title' => 'Tarefa com papel local',
+            'task_type' => 'feature', 'priority' => 'medium',
+            'assigned_user_id' => $localUser->id, 'participant_ids' => [$member->id, $localUser->id],
+        ]);
+        $this->assertSame($localUser->id, $task->assigned_user_id);
+        $this->assertSame(2, $task->participants()->count());
+        $this->actingAs($localUser, 'web');
+        $this->assertTrue(Gate::allows('update', $task));
+        $this->assertFalse(Gate::allows('viewAny', User::class));
+    }
+
+    public function test_forged_collaboration_creation_is_atomic_and_developer_cannot_manage_members(): void
+    {
+        [$admin, $member, $project, $task] = $this->scenario();
+        $count = Task::count();
+        try {
+            app(TaskCreationService::class)->create([
+                'project_id' => $project->id, 'title' => 'Entrada forjada', 'task_type' => 'feature',
+                'priority' => 'medium', 'participant_ids' => [$member->id], 'reviewer_ids' => [$member->id],
+            ]);
+            $this->fail('Operational member accepted as reviewer');
+        } catch (ValidationException) {
+            $this->assertSame($count, Task::count());
+            $this->assertSame(0, DB::table('task_collaborators')->count());
+            $this->assertSame(0, DB::table('task_assignment_histories')->count());
+        }
+        $this->actingAs($member, 'web');
+        $service = app(TaskCollaborationService::class);
+        try {
+            $service->sync($task, ['participant_ids' => [$member->id]], $service->state($task));
+            $this->fail('Developer changed participants');
+        } catch (AuthorizationException) {
+            $this->assertSame(0, $task->participants()->count());
+        }
+    }
+
+    public function test_designated_reviewer_uses_existing_status_action_without_documentation_approval(): void
+    {
+        [$admin, $member, $project, $task] = $this->scenario();
+        $reviewer = $this->user('developer', 'Revisão de tarefa');
+        app(ProjectMembershipService::class)->grant($project->id, $reviewer->id, 'reviewer');
+        Livewire::test(EditTask::class, ['record' => $task->id])->fillForm(['reviewer_ids' => [$reviewer->id]])->call('save')->assertHasNoFormErrors();
+        app(TaskLifecycleService::class)->transitionTo($task, 'review');
+        $this->actingAs($reviewer, 'web');
+        $this->assertFalse(Gate::allows('review-project-documentation', $project));
+        Livewire::test(ViewTask::class, ['record' => $task->id])
+            ->callAction('changeStatus', ['new_status' => 'done', 'reason' => 'Entrega revisada'])
+            ->assertHasNoActionErrors();
+        $this->assertSame('done', $task->fresh()->status);
+        $this->assertSame('Entrega revisada', $task->statusHistories()->latest('id')->first()->reason);
+    }
+
+    public function test_collaboration_forms_create_and_edit_with_dynamic_project_members_and_history(): void
+    {
+        [$admin, $assignee, $project] = $this->scenario();
+        $participant = $this->user('developer', 'Pessoa participante');
+        $reviewer = $this->user('developer', 'Pessoa revisora');
+        app(ProjectMembershipService::class)->grant($project->id, $participant->id, 'developer');
+        app(ProjectMembershipService::class)->grant($project->id, $reviewer->id, 'reviewer');
+        Livewire::test(CreateUser::class)->fillForm([
+            'name' => 'Conta fictícia independente', 'email' => 'independent-'.bin2hex(random_bytes(4)).'@example.test',
+            'role_id' => $assignee->role_id, 'status' => 'active',
+            'password' => 'Synthetic!Password123', 'password_confirmation' => 'Synthetic!Password123',
+        ])->call('create')->assertHasNoFormErrors();
+        Livewire::test(CreateTask::class)->fillForm([
+            'title' => 'Colaboração independente', 'project_id' => $project->id,
+            'task_type' => 'feature', 'priority' => 'medium', 'assigned_user_id' => $assignee->id,
+            'participant_ids' => [$assignee->id, $participant->id], 'reviewer_ids' => [$reviewer->id],
+            'approver_id' => $reviewer->id,
+        ])->call('create')->assertHasNoFormErrors();
+        $task = Task::where('title', 'Colaboração independente')->sole();
+        $this->assertSame($admin->id, $task->reporter_user_id);
+        $this->assertSame($assignee->id, $task->assigned_user_id);
+        $this->assertCount(2, $task->participants);
+        $this->assertSame($reviewer->id, $task->reviewers->sole()->id);
+        $this->assertCount(1, $task->assignmentHistories);
+        Livewire::test(ViewTask::class, ['record' => $task->id])->assertSee('Pessoa participante')->assertSee('Pessoa revisora');
+        Livewire::test(EditTask::class, ['record' => $task->id])
+            ->assertFormSet(['participant_ids' => [$assignee->id, $participant->id]])
+            ->fillForm(['participant_ids' => [], 'assigned_user_id' => $participant->id])
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame(0, $task->participants()->count());
+        $history = $task->assignmentHistories()->reorder('id', 'desc')->first();
+        $this->assertSame([$assignee->id, $participant->id], $history->old_values['participant_ids']);
+        $this->assertSame([], $history->new_values['participant_ids']);
+        $this->assertSame($participant->id, $history->new_values['assigned_user_id']);
+    }
+
+    public function test_collaboration_rejects_foreign_inactive_and_non_operational_members_atomically(): void
+    {
+        [$admin, $member, $project, $task] = $this->scenario();
+        $foreign = $this->user('developer');
+        $inactive = $this->user('developer');
+        app(ProjectMembershipService::class)->grant($project->id, $inactive->id, 'developer');
+        $inactive->update(['status' => 'inactive']);
+        $viewer = $this->user('viewer');
+        app(ProjectMembershipService::class)->grant($project->id, $viewer->id, 'viewer');
+        foreach ([$foreign, $inactive, $viewer] as $invalid) {
+            $page = Livewire::test(EditTask::class, ['record' => $task->id])
+                ->fillForm(['participant_ids' => [$invalid->id]]);
+            $page->call('save')->assertHasFormErrors(['participant_ids.0']);
+            $this->assertSame(0, $task->participants()->count());
+            $this->assertSame($member->id, $task->fresh()->assigned_user_id);
+        }
+        $service = app(TaskCollaborationService::class);
+        $this->assertArrayHasKey($member->id, $service->options($project->id, 'participant'));
+        $this->assertArrayNotHasKey($foreign->id, $service->options($project->id, 'participant'));
+        $this->assertArrayNotHasKey($member->id, $service->options($project->id, 'reviewer'));
+        Livewire::test(EditTask::class, ['record' => $task->id])
+            ->fillForm(['reviewer_ids' => [$member->id]])->call('save')->assertHasFormErrors(['reviewer_ids.0']);
+        $this->assertSame(0, $task->reviewers()->count());
+    }
+
+    public function test_participant_can_work_but_cannot_change_collaboration_or_bypass_approver(): void
+    {
+        [$admin, $member, $project, $task] = $this->scenario();
+        $participant = $this->user('developer', 'Executor fictício');
+        $reviewer = $this->user('developer', 'Revisor fictício');
+        $approver = $this->user('developer', 'Aprovador fictício');
+        foreach ([[$participant, 'developer'], [$reviewer, 'reviewer'], [$approver, 'lead']] as [$user, $role]) {
+            app(ProjectMembershipService::class)->grant($project->id, $user->id, $role);
+        }
+        Livewire::test(EditTask::class, ['record' => $task->id])->fillForm([
+            'participant_ids' => [$participant->id], 'reviewer_ids' => [$reviewer->id], 'approver_id' => $approver->id,
+        ])->call('save')->assertHasNoFormErrors();
+        $this->actingAs($participant, 'web');
+        $this->assertTrue(Gate::allows('update', $task));
+        $this->assertFalse(Gate::allows('assign', $task));
+        Livewire::test(EditTask::class, ['record' => $task->id])->fillForm(['title' => 'Execução colaborativa'])->call('save')->assertHasNoFormErrors();
+        app(TaskLifecycleService::class)->transitionTo($task, 'review');
+        $this->assertFalse(Gate::allows('transition', [$task, 'done']));
+        try {
+            app(TaskLifecycleService::class)->transitionTo($task, 'done');
+            $this->fail('Participant bypassed approval');
+        } catch (AuthorizationException) {
+        }
+        $this->actingAs($reviewer, 'web');
+        $this->assertFalse(Gate::allows('update', $task));
+        $this->assertFalse(Gate::allows('transition', [$task, 'done']));
+        app(TaskLifecycleService::class)->transitionTo($task, 'in_progress');
+        $this->actingAs($participant, 'web');
+        app(TaskLifecycleService::class)->transitionTo($task, 'review');
+        $this->actingAs($approver, 'web');
+        $this->assertFalse(Gate::allows('review-project-documentation', $project));
+        app(TaskLifecycleService::class)->transitionTo($task, 'done');
+        $this->assertSame('done', $task->fresh()->status);
+        $this->assertSame($approver->id, $task->statusHistories()->latest('id')->first()->changed_by_user_id);
+    }
+
+    public function test_revoked_collaborators_keep_history_but_lose_task_operations(): void
+    {
+        [$admin, $member, $project, $task] = $this->scenario();
+        Livewire::test(EditTask::class, ['record' => $task->id])->fillForm(['participant_ids' => [$member->id]])->call('save')->assertHasNoFormErrors();
+        app(ProjectMembershipService::class)->revoke($project->memberships()->where('user_id', $member->id)->where('status', 'active')->sole());
+        Livewire::test(EditTask::class, ['record' => $task->id])->call('save')->assertHasNoFormErrors();
+        $this->assertSame($member->id, $task->participants()->sole()->id);
+        $this->actingAs($member, 'web');
+        $this->assertFalse(Gate::allows('update', $task));
+        $this->assertFalse(Gate::allows('transition', [$task, 'done']));
+        $this->get('/admin/tasks/'.$task->id)->assertNotFound();
+    }
+
+    public function test_task_without_additional_collaborators_keeps_previous_lifecycle_and_documentation_menu_is_scoped(): void
+    {
+        [$admin, $member, $project, $task] = $this->scenario();
+        $other = $this->project($admin, 'Projeto confidencial');
+        $this->actingAs($member, 'web');
+        $this->get('/admin/documentation')->assertOk()->assertSee($project->name)->assertDontSee($other->name);
+        $this->assertCount(0, $task->participants);
+        app(TaskLifecycleService::class)->transitionTo($task, 'done');
+        $this->assertSame('done', $task->fresh()->status);
+    }
+
+    public function test_stale_collaboration_editor_cannot_overwrite_new_assignments(): void
+    {
+        [$admin, $member, $project, $task] = $this->scenario();
+        $stale = Livewire::test(EditTask::class, ['record' => $task->id]);
+        Livewire::test(EditTask::class, ['record' => $task->id])->fillForm(['participant_ids' => [$member->id]])->call('save')->assertHasNoFormErrors();
+        $stale->fillForm(['participant_ids' => []])->call('save')->assertHasFormErrors(['participant_ids']);
+        $this->assertSame($member->id, $task->participants()->sole()->id);
+    }
+
+    public function test_super_admin_navigation_and_direct_administration_routes(): void
+    {
+        $admin = $this->user('super-admin', 'Administrador sintético');
+        $this->actingAs($admin, 'web');
+        $this->assertTrue(app(ProjectAccess::class)->panel($admin));
+        $panel = Filament::getCurrentPanel();
+        foreach ([
+            UserResource::class => 'Administração',
+            OrganizationResource::class => 'Organizações e equipes',
+            TeamResource::class => 'Organizações e equipes',
+            ProjectMembershipResource::class => 'Organizações e equipes',
+            AuditLogResource::class => 'Administração',
+        ] as $resource => $group) {
+            $this->assertContains($resource, $panel->getResources());
+            $this->assertTrue($resource::canViewAny());
+            $this->assertSame($group, $resource::getNavigationGroup());
+        }
+        foreach (['users', 'users/create', 'organizations', 'teams', 'project-memberships', 'permission-matrix'] as $route) {
+            $this->get('/admin/'.$route)->assertOk();
+        }
+        $this->assertFalse(AuditLogResource::canCreate());
+        $this->assertFalse(AuditLogResource::canDeleteAny());
+    }
+
+    public function test_audit_list_is_read_only_and_query_is_empty_for_developers(): void
+    {
+        [$admin, $member] = $this->scenario();
+        if (! Schema::hasTable('audit_logs')) {
+            Schema::create('audit_logs', function (Blueprint $table): void {
+                $table->id();
+                $table->unsignedBigInteger('user_id')->nullable();
+                $table->unsignedBigInteger('project_id')->nullable();
+                $table->string('action');
+                $table->string('resource_type');
+                $table->unsignedBigInteger('resource_id');
+                $table->dateTime('created_at');
+            });
+        }
+        $log = new AuditLog([
+            'user_id' => $admin->id, 'action' => 'test.created',
+            'resource_type' => 'users', 'resource_id' => $member->id,
+        ]);
+        $log->forceFill(['created_at' => now()])->save();
+        $resource = AuditLogResource::class;
+        $this->get('/admin/audit-logs')->assertOk()->assertSee('test.created');
+        $this->assertFalse($resource::canEdit($log));
+        $this->assertFalse($resource::canDelete($log));
+        $this->assertTrue($resource::canView($log));
+        session()->flush();
+        $this->actingAs($member, 'web');
+        $this->assertSame(0, $resource::getEloquentQuery()->count());
+        $this->assertFalse($resource::canView($log));
+        $this->get('/admin/audit-logs')->assertForbidden();
+    }
+
+    public function test_developer_cannot_open_global_administration_or_promote_self(): void
+    {
+        [$admin, $member] = $this->scenario();
+        $this->actingAs($member, 'web');
+        foreach (['users', 'users/create', 'users/'.$admin->id.'/edit', 'audit-logs', 'permission-matrix'] as $route) {
+            $this->get('/admin/'.$route)->assertForbidden();
+        }
+        $this->assertFalse(AuditLogResource::canViewAny());
+        try {
+            app(UserAdministrationService::class)->save([
+                'name' => $member->name, 'email' => $member->email,
+                'role_id' => $admin->role_id, 'status' => 'active',
+            ], $member);
+            $this->fail('Developer promoted self');
+        } catch (AuthorizationException) {
+            $this->assertSame('developer', $member->fresh()->role->slug);
+        }
+    }
+
+    public function test_panel_access_without_projects_depends_on_active_organization_administration(): void
+    {
+        $admin = $this->user('super-admin');
+        $member = $this->user('developer');
+        $access = app(ProjectAccess::class);
+        $this->assertTrue($access->panel($member));
+        $this->actingAs($admin, 'web');
+        $service = app(OrganizationAdministrationService::class);
+        $org = $service->save(['name' => 'Organização isolada', 'slug' => 'isolated-org']);
+        $service->setMember($org->id, $member->id, 'member', 'active');
+        $this->assertTrue($access->panel($member));
+        $service->setMember($org->id, $member->id, 'admin', 'active');
+        $this->assertTrue($access->panel($member));
+        $this->actingAs($member, 'web');
+        $this->assertFalse(Gate::allows('viewAny', User::class));
+        $this->assertSame(0, Project::query()->visibleTo($member)->count());
+        $this->actingAs($admin, 'web');
+        $service->archive($org, true);
+        $this->assertTrue($access->panel($member));
+    }
+
     public function test_problem_checklists_follow_membership_permissions_and_revocation(): void
     {
         [$admin, $member, $project] = $this->scenario();
@@ -57,13 +351,13 @@ class AccessManagementTest extends TestCase
         ])->call('create')->assertHasNoFormErrors();
         $problem = Problem::query()->sole();
         $this->get('/admin/problems')->assertOk();
-        $view = \App\Filament\Resources\Problems\Pages\ViewProblem::class;
+        $view = ViewProblem::class;
         $page = Livewire::test($view, ['record' => $problem->id]);
         $page->call('toggleChecklist', 3, hash('sha256', $markdown), true);
         $checked = str_replace('[ ]', '[x]', $markdown);
         $this->assertSame($checked, $problem->fresh()->description);
         Livewire::test($view, ['record' => $problem->id])->assertSee('checked=""', false);
-        Livewire::test(\App\Filament\Resources\Problems\Pages\EditProblem::class, ['record' => $problem->id])
+        Livewire::test(EditProblem::class, ['record' => $problem->id])
             ->fillForm(['title' => 'Erro editado por programador'])->call('save')->assertHasNoFormErrors();
         $this->actingAs($admin, 'web');
         app(ProjectMembershipService::class)->grant($project->id, $member->id, 'editor');
@@ -71,7 +365,7 @@ class AccessManagementTest extends TestCase
         $this->assertFalse(Gate::allows('update', $problem->fresh()));
         $this->get('/admin/problems/'.$problem->id)->assertOk();
         $this->get('/admin/problems/'.$problem->id.'/edit')->assertForbidden();
-        $this->assertFalse(\App\Filament\Resources\Users\UserResource::canViewAny());
+        $this->assertFalse(UserResource::canViewAny());
         $page->call('toggleChecklist', 3, hash('sha256', $checked), false)->assertForbidden();
         $this->assertSame($checked, $problem->fresh()->description);
         $this->assertSame('developer', $member->fresh()->role->slug);
@@ -98,6 +392,7 @@ class AccessManagementTest extends TestCase
         } else {
             $this->createSchema();
             (require database_path('migrations/2026_10_23_000001_add_organization_access_management.php'))->up();
+            (require database_path('migrations/2026_11_01_000001_add_task_collaboration.php'))->up();
         }
         $this->views = sys_get_temp_dir().DIRECTORY_SEPARATOR.'spacedev-access-'.bin2hex(random_bytes(5));
         mkdir($this->views, 0777, true);

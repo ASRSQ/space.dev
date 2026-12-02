@@ -49,7 +49,15 @@ class TaskLifecycleService
                 ->lockForUpdate()
                 ->findOrFail($lockedTask->project_id);
 
-            Gate::authorize($archiving || $restoring ? 'archive' : 'update', $lockedTask);
+            if ($archiving || $restoring) {
+                Gate::authorize('archive', $lockedTask);
+            } else {
+                // Preserve the existing archived-state error for authorized operators.
+                if ($lockedTask->isArchived() && Gate::allows('update', $lockedTask)) {
+                    throw new DomainException('Restaure a tarefa antes de alterar seu status operacional.');
+                }
+                Gate::authorize('transition', [$lockedTask, $newStatus]);
+            }
 
             if ($project->isArchived()) {
                 throw new DomainException('Tarefas de projetos arquivados são somente para consulta.');

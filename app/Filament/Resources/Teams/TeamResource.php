@@ -33,7 +33,9 @@ class TeamResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Equipes';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Administração';
+    protected static string|\UnitEnum|null $navigationGroup = 'Organizações e equipes';
+
+    protected static ?int $navigationSort = 20;
 
     public static function getEloquentQuery(): Builder
     {

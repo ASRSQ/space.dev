@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\ProjectAccess;
+use App\Services\TaskCollaborationService;
 
 class TaskPolicy
 {
@@ -29,7 +30,13 @@ class TaskPolicy
         $access = app(ProjectAccess::class);
 
         return $access->contribute($user, $task->project)
-            && ($access->manage($user, $task->project) || $task->assigned_user_id === $user->id || $task->reporter_user_id === $user->id);
+            && ($access->manage($user, $task->project) || $task->assigned_user_id === $user->id || $task->reporter_user_id === $user->id
+                || (app(TaskCollaborationService::class)->ready() && $task->participants()->where('users.id', $user->id)->exists()));
+    }
+
+    public function transition(User $user, Task $task, string $status): bool
+    {
+        return app(TaskCollaborationService::class)->canTransition($user, $task, $status);
     }
 
     public function assign(User $user, Task $task): bool

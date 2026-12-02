@@ -30,7 +30,9 @@ class ProjectMembershipResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Membros dos projetos';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Projetos';
+    protected static string|\UnitEnum|null $navigationGroup = 'Organizações e equipes';
+
+    protected static ?int $navigationSort = 30;
 
     public static function getEloquentQuery(): Builder
     {

@@ -1,0 +1,13 @@
+{
+    "php": "8.3.16",
+    "mysql": "8.4.3",
+    "database": "spacedev_editor_validation_20261101_131328_8723c162",
+    "host": "127.0.0.1",
+    "port": 13317,
+    "phpunit_exit_code": 0,
+    "remaining_application_rows": 0,
+    "collaboration_migration_applied": true,
+    "production_accessed": false,
+    "existing_local_database_accessed": false,
+    "mysql57_executed": false
+}

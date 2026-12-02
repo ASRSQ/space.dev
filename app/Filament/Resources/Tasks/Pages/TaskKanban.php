@@ -152,6 +152,7 @@ class TaskKanban extends KanbanResourcePage
                     ->default('medium')
                     ->required()
                     ->rules(['required', Rule::in(Task::PRIORITIES)]),
+                ...TaskResource::collaborationFields(),
                 Select::make('assigned_user_id')
                     ->label('Responsável')
                     ->options(fn (Get $get): array => app(TaskAssignmentService::class)
@@ -243,7 +244,7 @@ class TaskKanban extends KanbanResourcePage
             && in_array($to, TaskLifecycleService::OPERATIONAL_STATUSES, true)
             && ! $record->isArchived()
             && ! $record->project()->first()?->isArchived()
-            && Gate::allows('update', $record);
+            && Gate::allows('transition', [$record, $to]);
     }
 
     protected function isRecordDraggable(Model $record): bool
@@ -258,7 +259,7 @@ class TaskKanban extends KanbanResourcePage
     {
         $task = Task::query()->with('project')->findOrFail($recordId);
 
-        Gate::authorize('update', $task);
+        Gate::authorize('transition', [$task, $to]);
 
         if ($task->isArchived() || $task->project->isArchived()
             || ! in_array($to, TaskLifecycleService::OPERATIONAL_STATUSES, true)) {

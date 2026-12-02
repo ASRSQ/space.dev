@@ -47,6 +47,8 @@ class ProjectResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Projetos';
 
+    protected static ?int $navigationSort = 10;
+
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()->visibleTo(auth()->user());
@@ -71,14 +73,14 @@ class ProjectResource extends Resource
                         ->label('Descrição')
                         ->rows(4)
                         ->columnSpanFull(),
-                    TextInput::make('repository_url')
-                        ->label('URL do repositório')
                     Select::make('visibility')->label('Visibilidade do projeto')
                         ->options(['private' => 'Privado', 'public' => 'Público'])
                         ->default('private')->required(),
                     Textarea::make('public_description')->label('Descrição pública')
                         ->helperText('Esta descrição será exibida no catálogo para usuários autenticados.')
                         ->rows(3)->columnSpanFull(),
+                    TextInput::make('repository_url')
+                        ->label('URL do repositório')
                         ->url()
                         ->maxLength(255),
                     Select::make('owner_user_id')
@@ -139,10 +141,10 @@ class ProjectResource extends Resource
                     ->label('Identificador')
                     ->searchable()
                     ->sortable(),
-                TextColumn::make('owner.name')
-                    ->label('Proprietário')
                 TextColumn::make('visibility')->label('Visibilidade')->badge()
                     ->formatStateUsing(fn (?string $state): string => $state === 'public' ? 'Público' : 'Privado'),
+                TextColumn::make('owner.name')
+                    ->label('Proprietário')
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('status')

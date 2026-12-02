@@ -1,0 +1,14 @@
+{
+    "source_database": "spacedev_test",
+    "preflight_database": "spacedev_local_access_preflight_20261101_131748_257e3c9e",
+    "backup": "local-access-before-20261101_131748_257e3c9e.sql",
+    "paths": [
+        "database\/migrations\/2026_10_23_000001_add_organization_access_management.php",
+        "database\/migrations\/2026_11_01_000001_add_task_collaboration.php"
+    ],
+    "applied_to_local_source": true,
+    "preflight_original_row_values_preserved": true,
+    "local_original_row_values_preserved": true,
+    "comparison": "All original columns of all pre-existing base tables, excluding migration bookkeeping; unordered row multiset hashes.",
+    "production_accessed": false
+}

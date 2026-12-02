@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Validator;
@@ -127,6 +128,26 @@ class Task extends Model
     public function reporter(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reporter_user_id');
+    }
+
+    public function participants(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'task_collaborators')->wherePivot('role', 'participant');
+    }
+
+    public function reviewers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'task_collaborators')->wherePivot('role', 'reviewer');
+    }
+
+    public function approvers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'task_collaborators')->wherePivot('role', 'approver');
+    }
+
+    public function assignmentHistories(): HasMany
+    {
+        return $this->hasMany(TaskAssignmentHistory::class)->orderBy('id');
     }
 
     public function outgoingRelations(): HasMany

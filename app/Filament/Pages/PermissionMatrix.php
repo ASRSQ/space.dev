@@ -22,6 +22,8 @@ class PermissionMatrix extends Page
 
     protected static string|\UnitEnum|null $navigationGroup = 'Administração';
 
+    protected static ?int $navigationSort = 20;
+
     public ?string $userId = null;
 
     public ?string $projectId = null;
@@ -81,7 +83,7 @@ class PermissionMatrix extends Page
         $problem = new Problem(['project_id' => $project->id]);
         $problem->setRelation('project', $project);
         $matrix['Projetos'] = [$gate->allows('view', $project), $gate->allows('create', Project::class), $gate->allows('update', $project), $gate->allows('archive', $project), '—'];
-        $matrix['Tarefas (próprias)'] = [$gate->allows('view', $task), $gate->allows('create', Task::class) && app(ProjectAccess::class)->contribute($user, $project), $gate->allows('update', $task), $gate->allows('assign', $task), '—'];
+        $matrix['Tarefas (próprias)'] = [$gate->allows('view', $task), $gate->allows('create', Task::class) && app(ProjectAccess::class)->contribute($user, $project), $gate->allows('update', $task), $gate->allows('assign', $task), 'Conforme revisores/aprovador designados na tarefa'];
         $matrix['Problemas'] = [$gate->allows('view', $problem), $gate->allows('create', Problem::class) && app(ProjectAccess::class)->contribute($user, $project), $gate->allows('update', $problem), false, '—'];
         $content = [$gate->allows('view-project-documentation', $project), $gate->allows('edit-project-documentation', $project), $gate->allows('edit-project-documentation', $project), false, $gate->allows('review-project-documentation', $project)];
         $matrix['Documentos'] = $content;

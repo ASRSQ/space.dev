@@ -33,6 +33,8 @@ class UserResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = 'Administração';
 
+    protected static ?int $navigationSort = 10;
+
     public static function form(Schema $schema): Schema
     {
         return $schema->components([Section::make('Conta')->columns(2)->schema([
@@ -53,6 +55,8 @@ class UserResource extends Resource
     {
         return $schema->components([
             TextEntry::make('name')->label('Nome'), TextEntry::make('email')->label('E-mail'), TextEntry::make('role.name')->label('Papel global'), TextEntry::make('status')->label('Estado'),
+            RepeatableEntry::make('organizationMemberships')->label('Organizações')->schema([TextEntry::make('organization.name')->label('Organização'), TextEntry::make('role')->label('Papel'), TextEntry::make('status')->label('Estado')]),
+            RepeatableEntry::make('teamMemberships')->label('Equipes')->schema([TextEntry::make('team.name')->label('Equipe'), TextEntry::make('status')->label('Estado')]),
             RepeatableEntry::make('projectMemberships')->label('Participações e histórico')->schema([TextEntry::make('project.name')->label('Projeto'), TextEntry::make('role_in_project')->label('Papel'), TextEntry::make('status')->label('Estado')]),
             RepeatableEntry::make('assignedTasks')->label('Tarefas atribuídas')->schema([TextEntry::make('title')->label('Tarefa'), TextEntry::make('project.name')->label('Projeto'), TextEntry::make('status')->label('Estado')]),
         ]);

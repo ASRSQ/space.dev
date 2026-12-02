@@ -1,0 +1,38 @@
+{
+    "environment": "local",
+    "production_accessed": false,
+    "resources": [
+        "App\\Filament\\Resources\\AuditLogs\\AuditLogResource",
+        "App\\Filament\\Resources\\Organizations\\OrganizationResource",
+        "App\\Filament\\Resources\\Problems\\ProblemResource",
+        "App\\Filament\\Resources\\ProjectMemberships\\ProjectMembershipResource",
+        "App\\Filament\\Resources\\Projects\\ProjectResource",
+        "App\\Filament\\Resources\\Tasks\\TaskResource",
+        "App\\Filament\\Resources\\Teams\\TeamResource",
+        "App\\Filament\\Resources\\Users\\UserResource"
+    ],
+    "server": "8.4.3",
+    "database": "spacedev_test",
+    "tables": {
+        "users": 5,
+        "roles": 6,
+        "projects": 2,
+        "organizations": null,
+        "teams": null,
+        "project_memberships": 4,
+        "task_collaborators": null
+    },
+    "accounts_by_role_and_status": [
+        {
+            "slug": "admin",
+            "status": "active",
+            "total": 1
+        },
+        {
+            "slug": "programmer",
+            "status": "active",
+            "total": 4
+        }
+    ],
+    "connection": "available"
+}

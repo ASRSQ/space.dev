@@ -9,7 +9,9 @@ use App\Filament\Resources\Tasks\Pages\ViewTask;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
+use App\Services\ProjectAccess;
 use App\Services\TaskAssignmentService;
+use App\Services\TaskCollaborationService;
 use App\Services\TaskLifecycleService;
 use App\Support\TaskMarkdown;
 use BackedEnum;
@@ -52,6 +54,8 @@ class TaskResource extends Resource
     protected static ?string $recordTitleAttribute = 'title';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Projetos';
+
+    protected static ?int $navigationSort = 20;
 
     public static function getEloquentQuery(): Builder
     {
@@ -102,6 +106,7 @@ class TaskResource extends Resource
                         ->dehydrated()
                         ->rules(['nullable', 'integer']),
                     ...self::deadlineFields(),
+                    ...self::collaborationFields(),
                     MarkdownEditor::make('description')
                         ->label('Descrição')
                         ->commonMarkOptions(TaskMarkdown::OPTIONS)
@@ -128,6 +133,12 @@ class TaskResource extends Resource
                     TextEntry::make('status')->label('Status')->badge()->formatStateUsing(fn (string $state): string => self::statusOptions()[$state] ?? $state),
                     TextEntry::make('assignedUser.name')->label('Responsável')->placeholder('Sem responsável'),
                     TextEntry::make('reporter.name')->label('Relator'),
+                    TextEntry::make('participants.name')->label('Participantes')->listWithLineBreaks()->placeholder('Sem participantes adicionais')
+                        ->visible(fn () => app(TaskCollaborationService::class)->ready()),
+                    TextEntry::make('reviewers.name')->label('Revisores')->listWithLineBreaks()->placeholder('Sem revisores designados')
+                        ->visible(fn () => app(TaskCollaborationService::class)->ready()),
+                    TextEntry::make('approvers.name')->label('Aprovador')->placeholder('Não definido')
+                        ->visible(fn () => app(TaskCollaborationService::class)->ready()),
                     TextEntry::make('description')->label('Descrição')->view('filament.tasks.description')->columnSpanFull(),
                     TextEntry::make('is_archived')->label('Arquivada')->formatStateUsing(fn (bool $state): string => $state ? 'Sim' : 'Não'),
                     TextEntry::make('archived_at')->label('Arquivada em')->dateTime()->placeholder('—'),
@@ -180,6 +191,16 @@ class TaskResource extends Resource
                             TextEntry::make('created_at')->label('Data')->dateTime(),
                         ]),
                 ]),
+            Section::make('Histórico de responsáveis e colaboração')
+                ->visible(fn () => app(TaskCollaborationService::class)->ready())
+                ->schema([
+                    RepeatableEntry::make('assignmentHistories')->label('Alterações')->schema([
+                        TextEntry::make('changedByUser.name')->label('Alterado por')->placeholder('Sistema'),
+                        TextEntry::make('created_at')->label('Data')->dateTime(),
+                        TextEntry::make('before')->label('Antes')->state(fn ($record) => self::assignmentSummary($record->old_values)),
+                        TextEntry::make('after')->label('Depois')->state(fn ($record) => self::assignmentSummary($record->new_values)),
+                    ]),
+                ]),
         ]);
     }
 
@@ -191,6 +212,8 @@ class TaskResource extends Resource
                 TextColumn::make('project.name')->label('Projeto')->sortable(),
                 TextColumn::make('assignedUser.name')->label('Responsável')->placeholder('—'),
                 TextColumn::make('reporter.name')->label('Relator'),
+                TextColumn::make('participants.name')->label('Participantes')->listWithLineBreaks()->toggleable()
+                    ->visible(fn () => app(TaskCollaborationService::class)->ready()),
                 TextColumn::make('status')
                     ->label('Status')
                     ->badge()
@@ -212,31 +235,7 @@ class TaskResource extends Resource
                 SelectFilter::make('task_type')->label('Tipo')->options(self::typeOptions()),
             ])
             ->recordActions([
-                Action::make('changeStatus')
-                    ->label('Alterar status')
-                    ->schema([
-                        Select::make('new_status')
-                            ->label('Novo status')
-                            ->options(self::operationalStatusOptions())
-                            ->required()
-                            ->rules(['required', Rule::in(TaskLifecycleService::OPERATIONAL_STATUSES)]),
-                        TextInput::make('reason')->label('Motivo')->maxLength(255),
-                    ])
-                    ->authorize(fn (Task $record): bool => Gate::allows('update', $record))
-                    ->visible(fn (Task $record): bool => self::canMutate($record) && ! $record->isArchived())
-                    ->action(function (Task $record, array $data): void {
-                        Gate::authorize('update', $record);
-
-                        try {
-                            app(TaskLifecycleService::class)->transitionTo(
-                                $record,
-                                (string) ($data['new_status'] ?? ''),
-                                $data['reason'] ?? null,
-                            );
-                        } catch (DomainException) {
-                            self::notifyLifecycleFailure();
-                        }
-                    }),
+                self::statusAction(),
                 Action::make('archive')
                     ->label('Arquivar')
                     ->requiresConfirmation()
@@ -274,6 +273,36 @@ class TaskResource extends Resource
             ->paginationPageOptions([10, 25, 50]);
     }
 
+    public static function statusAction(): Action
+    {
+        return Action::make('changeStatus')
+            ->label('Alterar status')
+            ->schema([
+                Select::make('new_status')
+                    ->label('Novo status')
+                    ->options(fn (Task $record) => array_filter(self::operationalStatusOptions(),
+                        fn ($status) => Gate::allows('transition', [$record, $status]), ARRAY_FILTER_USE_KEY))
+                    ->required()
+                    ->rules(['required', Rule::in(TaskLifecycleService::OPERATIONAL_STATUSES)]),
+                TextInput::make('reason')->label('Motivo')->maxLength(255),
+            ])
+            ->authorize(fn (Task $record): bool => self::canChangeStatus($record))
+            ->visible(fn (Task $record): bool => self::canMutate($record) && ! $record->isArchived())
+            ->action(function (Task $record, array $data): void {
+                Gate::authorize('transition', [$record, (string) ($data['new_status'] ?? '')]);
+
+                try {
+                    app(TaskLifecycleService::class)->transitionTo(
+                        $record,
+                        (string) ($data['new_status'] ?? ''),
+                        $data['reason'] ?? null,
+                    );
+                } catch (DomainException) {
+                    self::notifyLifecycleFailure();
+                }
+            });
+    }
+
     public static function getPages(): array
     {
         return [
@@ -292,6 +321,54 @@ class TaskResource extends Resource
             DatePicker::make('due_date')->label('Data de entrega')->nullable()
                 ->afterOrEqual(fn (Get $get): ?string => filled($get('start_date')) ? $get('start_date') : null),
         ];
+    }
+
+    public static function collaborationFields(): array
+    {
+        $fields = [];
+        foreach (['participant_ids' => ['Participantes', 'participant'], 'reviewer_ids' => ['Revisores', 'reviewer'], 'approver_id' => ['Aprovador', 'approver']] as $name => [$label, $role]) {
+            $field = Select::make($name)->label($label)->searchable()->live()
+                ->options(fn (Get $get, ?Task $record) => app(TaskCollaborationService::class)->editingOptions(
+                    filled($get('project_id')) ? (int) $get('project_id') : null, $role, $record))
+                ->visible(fn () => app(TaskCollaborationService::class)->ready())
+                ->disabled(function (Get $get, ?Task $record): bool {
+                    if ($record) {
+                        return Gate::denies('assign', $record);
+                    }
+                    $project = Project::query()->visibleTo(auth()->user())->find($get('project_id'));
+
+                    return ! $project || ! app(ProjectAccess::class)->manage(auth()->user(), $project);
+                });
+            $fields[] = $role === 'approver' ? $field->nullable()->helperText('Opcional. Quando definido, somente este membro conclui a tarefa em revisão.')
+                : $field->multiple()->default([])->helperText($role === 'reviewer'
+                    ? 'Membros com papel de revisor ou liderança. Revisam no fluxo de status; não recebem aprovação de documentação.'
+                    : 'Membros operacionais ativos. Podem colaborar sem alterar os responsáveis e as permissões.');
+        }
+
+        return $fields;
+    }
+
+    public static function canChangeStatus(Task $task): bool
+    {
+        foreach (TaskLifecycleService::OPERATIONAL_STATUSES as $status) {
+            if (Gate::allows('transition', [$task, $status])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function assignmentSummary(array $state): string
+    {
+        $parts = [];
+        foreach (['assigned_user_id' => 'Responsável', 'participant_ids' => 'Participantes', 'reviewer_ids' => 'Revisores', 'approver_id' => 'Aprovador'] as $key => $label) {
+            $ids = array_filter((array) ($state[$key] ?? []));
+            $names = User::whereIn('id', $ids)->get()->map(fn (User $user) => $user->name.' (#'.$user->id.')')->all();
+            $parts[] = $label.': '.(implode(', ', $names) ?: 'Nenhum');
+        }
+
+        return implode(' · ', $parts);
     }
 
     public static function deadlineFilterOptions(): array

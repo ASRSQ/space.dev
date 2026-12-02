@@ -26,7 +26,7 @@ class TaskCreationService
             'project_id', 'title', 'description', 'task_type', 'priority', 'assigned_user_id', 'start_date', 'due_date',
         ]);
 
-        return DB::transaction(function () use ($data, $initialStatus): Task {
+        return DB::transaction(function () use ($data, $input, $initialStatus): Task {
             Gate::authorize('create', Task::class);
 
             $data = Validator::make($data, [
@@ -72,6 +72,14 @@ class TaskCreationService
             $task->completed_at = $initialStatus === 'done' ? now() : null;
             $task->reporter_user_id = Auth::guard('web')->id();
             $task->saveOrFail();
+
+            $collaboration = app(TaskCollaborationService::class);
+            $before = ['assigned_user_id' => null, 'participant_ids' => [], 'reviewer_ids' => [], 'approver_id' => null];
+            $collaboration->sync($task, $input, $before);
+            $state = $collaboration->state($task);
+            if ($initialStatus === 'done' && ($state['reviewer_ids'] || $state['approver_id'])) {
+                throw ValidationException::withMessages(['data.reviewer_ids' => 'Crie a tarefa antes de enviá-la para revisão e conclusão.']);
+            }
 
             return $task;
         });

@@ -33,7 +33,7 @@ class ProblemResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedExclamationTriangle;
 
-    protected static ?string $navigationLabel = 'Erros';
+    protected static ?string $navigationLabel = 'Problemas e erros';
 
     protected static ?string $modelLabel = 'erro';
 
@@ -42,6 +42,8 @@ class ProblemResource extends Resource
     protected static ?string $recordTitleAttribute = 'title';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Projetos';
+
+    protected static ?int $navigationSort = 40;
 
     public static function getEloquentQuery(): Builder
     {
