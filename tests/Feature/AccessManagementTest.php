@@ -152,7 +152,7 @@ class AccessManagementTest extends TestCase
         $this->assertSame($member->id, $task->fresh()->assigned_user_id);
         Livewire::test(EditTask::class, ['record' => $task->id])->assertFormSet(['assigned_user_id' => $member->id])->call('save')->assertHasNoFormErrors();
         $this->actingAs($member, 'web');
-        $this->get('/admin/tasks/'.$task->id)->assertForbidden();
+        $this->get('/admin/tasks/'.$task->id)->assertNotFound();
     }
 
     public function test_role_changes_create_new_grants_instead_of_erasing_old_roles(): void

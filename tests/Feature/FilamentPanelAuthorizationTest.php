@@ -45,9 +45,9 @@ class FilamentPanelAuthorizationTest extends TestCase
         foreach ([
             'super-admin' => true,
             'admin' => true,
-            'developer' => false,
-            'user' => false,
-            'viewer' => false,
+            'developer' => true,
+            'user' => true,
+            'viewer' => true,
         ] as $slug => $canAccess) {
             $user = $this->makeUser($slug, 'active');
 
@@ -109,7 +109,7 @@ class FilamentPanelAuthorizationTest extends TestCase
         $this->get('/admin')->assertOk();
     }
 
-    public function test_active_non_admin_roles_are_rejected_by_filament_login_and_panel(): void
+    public function test_active_non_admin_roles_can_log_in_without_projects(): void
     {
         foreach (['developer', 'user', 'viewer', 'programmer'] as $slug) {
             $password = 'test-only-password';
@@ -121,10 +121,10 @@ class FilamentPanelAuthorizationTest extends TestCase
                     'password' => $password,
                 ])
                 ->call('authenticate')
-                ->assertHasFormErrors(['email']);
+                ->assertHasNoFormErrors();
 
-            $this->assertGuest('web');
-            $this->get('/admin')->assertRedirect(route('filament.admin.auth.login'));
+            $this->assertAuthenticatedAs($user, 'web');
+            Auth::guard('web')->logout();
             Auth::forgetGuards();
         }
     }
@@ -162,6 +162,18 @@ class FilamentPanelAuthorizationTest extends TestCase
             ->assertHasFormErrors(['email']);
 
         $this->assertGuest('web');
+    }
+
+    public function test_prehashed_tinker_style_password_is_not_hashed_twice(): void
+    {
+        $role = Role::query()->create(['name' => 'Programador', 'slug' => 'developer']);
+        $password = 'test-only-tinker-password';
+        $user = User::query()->create([
+            'role_id' => $role->id, 'name' => 'Test', 'email' => 'tinker@example.test',
+            'password_hash' => \Illuminate\Support\Facades\Hash::make($password), 'status' => 'active',
+        ]);
+        $this->filamentLogin()->fillForm(['email' => $user->email, 'password' => $password])->call('authenticate')->assertHasNoFormErrors();
+        $this->assertAuthenticatedAs($user, 'web');
     }
 
     public function test_a_session_is_rejected_after_the_user_becomes_suspended(): void

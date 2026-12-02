@@ -57,6 +57,8 @@ class ProjectResourceTest extends TestCase
             $table->string('name', 150);
             $table->string('slug', 150)->unique();
             $table->text('description')->nullable();
+            $table->text('public_description')->nullable();
+            $table->string('visibility')->default('private');
             $table->string('repository_url', 255)->nullable();
             $table->enum('status', ['active', 'archived', 'paused'])->default('active');
             $table->foreignId('owner_user_id')->constrained('users')->restrictOnDelete();
@@ -102,13 +104,13 @@ class ProjectResourceTest extends TestCase
             ->assertSee('Ativo');
     }
 
-    public function test_active_non_admin_cannot_open_the_project_resource(): void
+    public function test_active_non_admin_can_open_the_empty_project_resource(): void
     {
         $developer = $this->makeUser('developer');
 
         $this->actingAs($developer, 'web')
             ->get('/admin/projects')
-            ->assertForbidden();
+            ->assertOk();
     }
 
     public function test_create_form_validates_required_fields_and_creates_using_database_defaults(): void

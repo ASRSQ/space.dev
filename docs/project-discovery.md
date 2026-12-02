@@ -1,0 +1,9 @@
+# Descoberta de projetos e solicitações
+
+Usuários ativos autenticam-se no painel independentemente de vínculos. O provider ativo continua a recusar contas inativas e suspensas. A autorização de conteúdo continua baseada em ProjectAccess e nas policies existentes; visibilidade pública não concede acesso interno.
+
+A migration incremental adiciona `projects.visibility` (private por padrão) e `public_description`, além de `project_join_requests` e, se necessária, a tabela Laravel `notifications`. A coluna `pending_marker` é 1 para solicitações pendentes e NULL para histórico: o índice único de projeto, usuário e marcador impede duplicatas pendentes no MySQL 5.7, permitindo histórico. O serviço serializa solicitações e decisões por projeto e usa transações. Projetos existentes continuam privados.
+
+O catálogo consulta apenas projetos públicos ativos e não arquivados, e mostra somente nome e descrição pública. Solicitações podem ser canceladas e reenviadas após cancelamento ou recusa. A aprovação exige permissão `manageMembers`, solicitante ativo, projeto público disponível, papel existente e vínculo organizacional ativo quando aplicável; ela usa ProjectMembershipService sem alterar o papel global. Solicitações não adicionam pessoas a organizações. Ao tornar um projeto privado, solicitações pendentes são canceladas e os solicitantes são notificados. Eventos são registrados em audit_logs e notificações internas usam o banco, sem e-mail.
+
+Atualização: fazer backup de banco e arquivos; instalar as dependências compatíveis com o PHP do servidor; testar primeiro em ambiente isolado MySQL 5.7; executar `php artisan migrate --force`, limpar caches conforme o procedimento operacional e validar contas e isolamento. Não usar migrate:fresh. A migration bloqueia o rollback automático para proteger histórico; uma reversão exige restaurar um backup consistente ou planejar arquivamento e remoção das estruturas com cuidado.

@@ -25,6 +25,8 @@ class Project extends Model
         'is_archived',
         'archived_at',
         'organization_id',
+        'visibility',
+        'public_description',
     ];
 
     protected function casts(): array

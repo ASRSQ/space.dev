@@ -37,7 +37,7 @@ class ProjectResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedFolder;
 
-    protected static ?string $navigationLabel = 'Projetos';
+    protected static ?string $navigationLabel = 'Meus projetos';
 
     protected static ?string $modelLabel = 'projeto';
 
@@ -73,6 +73,12 @@ class ProjectResource extends Resource
                         ->columnSpanFull(),
                     TextInput::make('repository_url')
                         ->label('URL do repositório')
+                    Select::make('visibility')->label('Visibilidade do projeto')
+                        ->options(['private' => 'Privado', 'public' => 'Público'])
+                        ->default('private')->required(),
+                    Textarea::make('public_description')->label('Descrição pública')
+                        ->helperText('Esta descrição será exibida no catálogo para usuários autenticados.')
+                        ->rows(3)->columnSpanFull(),
                         ->url()
                         ->maxLength(255),
                     Select::make('owner_user_id')
@@ -135,6 +141,8 @@ class ProjectResource extends Resource
                     ->sortable(),
                 TextColumn::make('owner.name')
                     ->label('Proprietário')
+                TextColumn::make('visibility')->label('Visibilidade')->badge()
+                    ->formatStateUsing(fn (?string $state): string => $state === 'public' ? 'Público' : 'Privado'),
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('status')

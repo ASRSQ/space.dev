@@ -102,7 +102,6 @@ class ProjectAccess
 
     public function panel(User $user): bool
     {
-        return $this->platform($user) || ($user->status === 'active' && Schema::hasTable('project_memberships') && $this->scope(Project::query(), $user)->exists())
-            || ($user->status === 'active' && Schema::hasTable('organization_memberships') && $user->organizationMemberships()->where('status', 'active')->where('role', 'admin')->whereHas('organization', fn ($q) => $q->whereNull('archived_at'))->exists());
+        return $user->status === 'active';
     }
 }

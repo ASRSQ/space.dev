@@ -7,6 +7,8 @@ use App\Filament\Resources\Projects\ProjectResource;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Resources\Pages\ViewRecord;
+use App\Filament\Pages\ManageProjectRequests;
+use Illuminate\Support\Facades\Gate;
 
 class ViewProject extends ViewRecord
 {
@@ -15,6 +17,9 @@ class ViewProject extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('joinRequests')->label('Solicitações de participação')
+                ->visible(fn (): bool => Gate::allows('manageMembers', $this->getRecord()))
+                ->url(fn (): string => ManageProjectRequests::getUrl()),
             Action::make('members')->label('Membros do projeto')
                 ->url(fn () => ProjectMembershipResource::getUrl('index', ['tableFilters' => ['project_id' => ['value' => $this->getRecord()->id]]])),
             Action::make('documentation')
